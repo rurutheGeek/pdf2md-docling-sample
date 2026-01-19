@@ -1,49 +1,57 @@
 import sys
-import os
+import time
+import shutil
 from pathlib import Path
-from docling.document_converter import DocumentConverter
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.pipeline_options import PdfPipelineOptions, TableFormerMode
+from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling_core.types.doc import ImageRefMode, PictureItem
 
 def main():
-    # 引数のチェック
     if len(sys.argv) < 2:
-        print("使用法: python main.py <PDFファイルパス>")
-        sys.exit(1)
+        sys.exit("Usage: python main.py <PDF_PATH>")
 
-    input_path = sys.argv[1]
+    pdf_path = Path(sys.argv[1])
+    out_dir = pdf_path.parent / f"{pdf_path.stem}_out"
+    
+    # 既存ディレクトリの初期化
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True)
 
-    # ファイルの存在確認
-    if not os.path.exists(input_path):
-        print(f"エラー: ファイルが見つかりません: {input_path}")
-        sys.exit(1)
+    # オプション設定
+    opts = PdfPipelineOptions()
+    opts.do_ocr = True
+    opts.images_scale = 2.0
+    opts.generate_picture_images = True
+    opts.table_structure_options.mode = TableFormerMode.ACCURATE
 
-    # 拡張子の確認
-    if not input_path.lower().endswith('.pdf'):
-        print("エラー: PDFファイルを指定してください。")
-        sys.exit(1)
+    converter = DocumentConverter(
+        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)}
+    )
 
     try:
-        print(f"変換中: {input_path}")
+        start_ts = time.time()
+        result = converter.convert(pdf_path)
         
-        # Doclingコンバーターの初期化
-        converter = DocumentConverter()
-        
-        # 変換実行
-        result = converter.convert(input_path)
-        
-        # Markdown形式で書き出し
-        markdown_content = result.document.export_to_markdown()
+        # 画像の保存
+        img_count = 0
+        for item, _ in result.document.iterate_items():
+            if isinstance(item, PictureItem):
+                img_count += 1
+                img_path = out_dir / f"fig_{img_count}.png"
+                item.image.pil_image.save(img_path, "PNG")
 
-        # 出力ファイル名の設定（拡張子を.mdに変更）
-        output_path = Path(input_path).with_suffix(".md")
+        # Markdownの生成と保存
+        md_content = result.document.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
+        (out_dir / f"{pdf_path.stem}.md").write_text(md_content, encoding="utf-8")
 
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(markdown_content)
-
-        print(f"変換成功: {output_path}")
+        # 統計表示
+        print(f"完了: {pdf_path.name}")
+        print(f"時間: {time.time() - start_ts:.2f}s | 画像: {img_count}個 | 出力: {out_dir}")
 
     except Exception as e:
-        print(f"エラーが発生しました: {e}")
-        sys.exit(1)
+        sys.exit(f"Error: {e}")
 
 if __name__ == "__main__":
     main()
