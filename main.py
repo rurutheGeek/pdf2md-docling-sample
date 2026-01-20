@@ -12,14 +12,14 @@ def main():
         sys.exit("Usage: python main.py <PDF_PATH>")
 
     pdf_path = Path(sys.argv[1])
-    out_dir = pdf_path.parent / f"{pdf_path.stem}_out"
+    doc_stem = pdf_path.stem
+    out_dir = pdf_path.parent / f"{doc_stem}_out"
     
-    # 既存ディレクトリの初期化
+    # ディレクトリ初期化
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
 
-    # オプション設定
     opts = PdfPipelineOptions()
     opts.do_ocr = True
     opts.images_scale = 2.0
@@ -34,19 +34,23 @@ def main():
         start_ts = time.time()
         result = converter.convert(pdf_path)
         
-        # 画像の保存
         img_count = 0
         for item, _ in result.document.iterate_items():
             if isinstance(item, PictureItem):
                 img_count += 1
-                img_path = out_dir / f"fig_{img_count}.png"
+                img_name = f"fig_{img_count}.png"
+                img_path = out_dir / img_name
+                
+                # 画像の保存
                 item.image.pil_image.save(img_path, "PNG")
+                
+                # 'url' ではなく 'uri' を使用して、Markdown上の参照パスを指定
+                item.image.uri = img_name
 
-        # Markdownの生成と保存
-        md_content = result.document.export_to_markdown(image_mode=ImageRefMode.EMBEDDED)
-        (out_dir / f"{pdf_path.stem}.md").write_text(md_content, encoding="utf-8")
+        # REFERENCED モードで画像ファイルへのリンクとして出力
+        md_content = result.document.export_to_markdown(image_mode=ImageRefMode.REFERENCED)
+        (out_dir / f"{doc_stem}.md").write_text(md_content, encoding="utf-8")
 
-        # 統計表示
         print(f"完了: {pdf_path.name}")
         print(f"時間: {time.time() - start_ts:.2f}s | 画像: {img_count}個 | 出力: {out_dir}")
 
